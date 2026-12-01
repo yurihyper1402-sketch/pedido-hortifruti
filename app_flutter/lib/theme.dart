@@ -64,16 +64,51 @@ ThemeData buildHortiTheme() {
   );
 }
 
-class CarrotMark extends StatelessWidget {
-  const CarrotMark({super.key, this.size = 42, this.color = Colors.white});
+class HortiLeafMark extends StatelessWidget {
+  const HortiLeafMark({super.key, this.size = 42, this.color = Colors.white});
   final double size;
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Transform.rotate(
-        angle: -0.35,
-        child: Icon(Icons.eco_rounded, size: size, color: color),
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size.square(size),
+        painter: _HortiLeafPainter(color),
       );
+}
+
+class _HortiLeafPainter extends CustomPainter {
+  const _HortiLeafPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 108;
+    canvas.save();
+    canvas.scale(scale);
+    final leaf = Path()
+      ..moveTo(77, 9)
+      ..cubicTo(55, 17, 28, 34, 24, 55)
+      ..cubicTo(20, 74, 38, 86, 54, 78)
+      ..cubicTo(75, 67, 84, 38, 77, 9)
+      ..close();
+    canvas.drawPath(leaf, Paint()..color = color);
+    final vein = Path()
+      ..moveTo(42, 70)
+      ..cubicTo(52, 55, 65, 33, 76, 11);
+    canvas.drawPath(
+      vein,
+      Paint()
+        ..color = HortiColors.green
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _HortiLeafPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 String productEmoji(String name) {

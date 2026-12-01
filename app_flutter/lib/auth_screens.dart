@@ -48,7 +48,7 @@ class _SplashScreenState extends State<SplashScreen>
               child: const Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CarrotMark(size: 76),
+                  HortiLeafMark(size: 76),
                   SizedBox(height: 18),
                   Text('horti',
                       style: TextStyle(
@@ -120,7 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   children: [
                     const SizedBox(height: 8),
-                    const CarrotMark(size: 58),
+                    const HortiLeafMark(size: 58),
                     const SizedBox(height: 16),
                     const Text('Seu pedido de\nhortifrúti aqui',
                         textAlign: TextAlign.center,
