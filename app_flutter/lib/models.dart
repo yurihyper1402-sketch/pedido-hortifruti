@@ -26,6 +26,45 @@ class Usuario {
       );
 }
 
+class PerfilCliente {
+  const PerfilCliente({
+    required this.id,
+    required this.nome,
+    required this.email,
+    required this.cnpj,
+    required this.telefone,
+    required this.rua,
+    required this.numero,
+    required this.bairro,
+    required this.cidade,
+    required this.cep,
+  });
+
+  final int id;
+  final String nome;
+  final String email;
+  final String cnpj;
+  final String telefone;
+  final String rua;
+  final String numero;
+  final String bairro;
+  final String cidade;
+  final String cep;
+
+  factory PerfilCliente.fromJson(Map<String, dynamic> json) => PerfilCliente(
+        id: (json['id'] as num).toInt(),
+        nome: json['nome'] as String,
+        email: json['email'] as String,
+        cnpj: json['cnpj'] as String,
+        telefone: json['telefone'] as String,
+        rua: json['rua'] as String,
+        numero: json['numero'] as String,
+        bairro: json['bairro'] as String,
+        cidade: json['cidade'] as String,
+        cep: json['cep'] as String,
+      );
+}
+
 class PrecoProduto {
   const PrecoProduto({
     required this.id,
@@ -134,6 +173,8 @@ class Cliente {
     required this.email,
     required this.cnpj,
     required this.cidade,
+    this.telefone = '',
+    this.vendasBloqueadas = false,
   });
 
   final int id;
@@ -141,6 +182,8 @@ class Cliente {
   final String email;
   final String cnpj;
   final String cidade;
+  final String telefone;
+  final bool vendasBloqueadas;
 
   factory Cliente.fromJson(Map<String, dynamic> json) => Cliente(
         id: ((json['id'] ?? json['usuarioId']) as num).toInt(),
@@ -148,6 +191,8 @@ class Cliente {
         email: json['email'] as String? ?? '',
         cnpj: json['cnpj'] as String? ?? '',
         cidade: json['cidade'] as String? ?? '',
+        telefone: json['telefone'] as String? ?? '',
+        vendasBloqueadas: json['vendasBloqueadas'] as bool? ?? false,
       );
 }
 

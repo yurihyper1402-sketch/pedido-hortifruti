@@ -12,7 +12,10 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -40,7 +43,9 @@ public class ProdutoController {
     public record PrecosRequest(List<@Valid PrecoRequest> precos) {}
 
     @GetMapping
-    public List<Map<String, Object>> listar() {
+    public List<Map<String, Object>> listar(Authentication auth) {
+        boolean administrador = auth.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMINISTRADOR"));
         return jdbc.query("""
                 SELECT p.id,p.id::text AS codigo,p.nome,p.descricao,p.ativo,
                        pp.id AS preco_id,pp.unidade,pp.preco_compra,pp.preco_venda,
@@ -49,9 +54,9 @@ public class ProdutoController {
                 LEFT JOIN preco_produto pp ON pp.produto_id=p.id
                     AND pp.data_inicio<=CURRENT_TIMESTAMP
                     AND (pp.data_fim IS NULL OR pp.data_fim>CURRENT_TIMESTAMP)
-                WHERE p.ativo=TRUE
+                WHERE (?=TRUE OR p.ativo=TRUE)
                 ORDER BY p.nome,pp.preco_venda,pp.id
-                """, rows -> {
+                """, ps -> ps.setBoolean(1, administrador), rows -> {
             var products = new ArrayList<Map<String, Object>>();
             List<Map<String, Object>> prices = null;
             long currentProductId = 0;
@@ -120,6 +125,23 @@ public class ProdutoController {
         if (changed == 0) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.NOT_FOUND, "Produto não encontrado.");
         return Map.of("mensagem", "Produto atualizado.");
+    }
+
+    @DeleteMapping("/{id}")
+    @Transactional
+    public Map<String, String> excluir(@PathVariable long id) {
+        var exists = jdbc.queryForList("SELECT id FROM produto WHERE id=?", Long.class, id);
+        if (exists.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Produto não encontrado.");
+        Integer orderItems = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM item_pedido WHERE produto_id=?", Integer.class, id);
+        if (orderItems != null && orderItems > 0) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este produto consta em pedidos e não pode ser excluído. Inative-o para preservar o histórico.");
+        }
+        jdbc.update("DELETE FROM produto WHERE id=?", id);
+        return Map.of("mensagem", "Produto excluído.");
     }
 
     @PutMapping("/{id}/precos")

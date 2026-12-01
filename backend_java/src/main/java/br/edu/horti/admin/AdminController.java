@@ -1,8 +1,12 @@
 package br.edu.horti.admin;
 
 import br.edu.horti.order.PedidoConsulta;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,14 +32,72 @@ public class AdminController {
     }
 
     public record StatusRequest(String status) {}
+    public record ClienteUpdateRequest(
+            @NotBlank String nome,
+            @Email @NotBlank String email,
+            @NotBlank String cnpj,
+            @NotBlank String telefone,
+            @NotBlank String cidade) {}
+    public record BloqueioVendasRequest(boolean bloqueado) {}
 
     @GetMapping("/usuarios/clientes")
     public List<Map<String, Object>> clientes() {
         return jdbc.queryForList("""
-                SELECT c.id,c.nome,u.email,c.cnpj,c.cidade
+                SELECT c.id,c.nome,u.email,c.cnpj,c.telefone,c.cidade,
+                       c.vendas_bloqueadas AS "vendasBloqueadas"
                 FROM cliente c JOIN usuario u ON u.id=c.usuario_id
                 WHERE u.ativo=TRUE ORDER BY c.nome
                 """);
+    }
+
+    @PutMapping("/usuarios/clientes/{id}")
+    @Transactional
+    public Map<String, String> atualizarCliente(
+            @PathVariable long id,
+            @Valid @RequestBody ClienteUpdateRequest request) {
+        var userIds = jdbc.queryForList(
+                "SELECT usuario_id FROM cliente WHERE id=?", Long.class, id);
+        if (userIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente não encontrado.");
+        }
+        var userId = userIds.get(0);
+        var email = request.email().trim().toLowerCase(Locale.ROOT);
+        var duplicateEmail = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM usuario WHERE lower(email)=lower(?) AND id<>?",
+                Long.class, email, userId);
+        if (duplicateEmail != null && duplicateEmail > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "E-mail já cadastrado.");
+        }
+        var duplicateCnpj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM cliente WHERE cnpj=? AND id<>?",
+                Long.class, request.cnpj().trim(), id);
+        if (duplicateCnpj != null && duplicateCnpj > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "CNPJ já cadastrado.");
+        }
+        jdbc.update("UPDATE usuario SET nome=?,email=? WHERE id=?",
+                request.nome().trim(), email, userId);
+        jdbc.update("""
+                UPDATE cliente SET nome=?,cnpj=?,telefone=?,cidade=? WHERE id=?
+                """, request.nome().trim(), request.cnpj().trim(),
+                request.telefone().trim(), request.cidade().trim(), id);
+        return Map.of("mensagem", "Cadastro do cliente atualizado.");
+    }
+
+    @PatchMapping("/usuarios/clientes/{id}/bloqueio-vendas")
+    public Map<String, Object> bloquearVendas(
+            @PathVariable long id,
+            @RequestBody BloqueioVendasRequest request) {
+        var changed = jdbc.update(
+                "UPDATE cliente SET vendas_bloqueadas=? WHERE id=?",
+                request.bloqueado(), id);
+        if (changed == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente não encontrado.");
+        }
+        return Map.of(
+                "bloqueado", request.bloqueado(),
+                "mensagem", request.bloqueado()
+                        ? "Vendas bloqueadas para este cliente."
+                        : "Vendas liberadas para este cliente.");
     }
 
     @GetMapping("/clientes/{id}/pedidos")

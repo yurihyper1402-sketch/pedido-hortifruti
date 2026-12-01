@@ -59,6 +59,13 @@ public class PedidoController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cliente não encontrado.");
         }
         long clientId = clientIds.get(0);
+        Boolean manuallyBlocked = jdbc.queryForObject(
+                "SELECT vendas_bloqueadas FROM cliente WHERE id=?",
+                Boolean.class, clientId);
+        if (Boolean.TRUE.equals(manuallyBlocked)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Vendas bloqueadas pelo administrador.");
+        }
         Long overdue = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM pedido WHERE cliente_id=? AND status='PAGAMENTO_EM_ATRASO'",
                 Long.class, clientId);
@@ -85,7 +92,8 @@ public class PedidoController {
                     SELECT preco_venda FROM preco_produto
                     WHERE id=? AND produto_id=? AND data_inicio<=CURRENT_TIMESTAMP
                       AND (data_fim IS NULL OR data_fim>CURRENT_TIMESTAMP)
-                    """, BigDecimal.class, item.precoProdutoId(), item.produtoId());
+                      AND EXISTS (SELECT 1 FROM produto WHERE id=? AND ativo=TRUE)
+                    """, BigDecimal.class, item.precoProdutoId(), item.produtoId(), item.produtoId());
             if (prices.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Preço do produto não está disponível.");
@@ -163,16 +171,23 @@ public class PedidoController {
 
     @GetMapping("/bloqueio")
     public Map<String, Object> bloqueio(Authentication auth) {
-        Long count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM pedido p JOIN cliente c ON c.id=p.cliente_id
-                JOIN usuario u ON u.id=c.usuario_id
-                WHERE lower(u.email)=lower(?) AND p.status='PAGAMENTO_EM_ATRASO'
-                """, Long.class, auth.getName());
-        boolean blocked = count != null && count > 0;
+        var result = jdbc.queryForList("""
+                SELECT c.vendas_bloqueadas AS "manual",
+                       EXISTS (SELECT 1 FROM pedido p
+                               WHERE p.cliente_id=c.id
+                                 AND p.status='PAGAMENTO_EM_ATRASO') AS "atraso"
+                FROM cliente c JOIN usuario u ON u.id=c.usuario_id
+                WHERE lower(u.email)=lower(?)
+                """, auth.getName());
+        boolean manual = !result.isEmpty() && Boolean.TRUE.equals(result.get(0).get("manual"));
+        boolean overdue = !result.isEmpty() && Boolean.TRUE.equals(result.get(0).get("atraso"));
+        boolean blocked = manual || overdue;
         return Map.of(
                 "bloqueado", blocked,
-                "mensagem", blocked
-                        ? "Existem pagamentos em atraso. Novas compras estão bloqueadas até a regularização."
-                        : "");
+                "mensagem", manual
+                        ? "As vendas para este cliente foram bloqueadas pelo administrador."
+                        : overdue
+                                ? "Existem pagamentos em atraso. Novas compras estão bloqueadas até a regularização."
+                                : "");
     }
 }

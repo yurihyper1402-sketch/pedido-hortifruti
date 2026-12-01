@@ -25,12 +25,16 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int index = 0;
   int historyRevision = 0;
+  int pricesRevision = 0;
   @override
   Widget build(BuildContext context) {
     final pages = [
       AdminHome(repository: widget.controller.repository),
       AdminProducts(repository: widget.controller.repository),
-      PricesScreen(repository: widget.controller.repository),
+      PricesScreen(
+        key: ValueKey(pricesRevision),
+        repository: widget.controller.repository,
+      ),
       AdminOrderHistory(
         key: ValueKey(historyRevision),
         repository: widget.controller.repository,
@@ -43,6 +47,7 @@ class _AdminShellState extends State<AdminShell> {
         selectedIndex: index,
         onDestinationSelected: (v) => setState(() {
           if (v == 3) historyRevision++;
+          if (v == 2) pricesRevision++;
           index = v;
         }),
         destinations: const [
@@ -443,7 +448,9 @@ class _AdminProductsState extends State<AdminProducts> {
           leading: ProductImage(source: p.imagem, width: 62, height: 62),
           title:
               Text(p.nome, style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text('${p.codigo}\n${p.descricao}'),
+          subtitle: Text(
+            '${p.codigo}\n${p.ativo ? p.descricao : 'INATIVO • ${p.descricao}'}',
+          ),
           isThreeLine: true,
           titleAlignment: ListTileTitleAlignment.center,
           trailing: const Icon(Icons.chevron_right),
@@ -482,12 +489,14 @@ class _ProductFormState extends State<ProductForm> {
   late final TextEditingController description;
   XFile? image;
   bool saving = false;
+  late bool active;
 
   bool get editing => widget.product != null;
 
   @override
   void initState() {
     super.initState();
+    active = widget.product?.ativo ?? true;
     name = TextEditingController(text: widget.product?.nome ?? '');
     description = TextEditingController(
       text: widget.product?.descricao ?? '',
@@ -518,7 +527,7 @@ class _ProductFormState extends State<ProductForm> {
         'nome': name.text.trim(),
         'descricao': description.text.trim(),
         'imagem': image?.path ?? widget.product?.imagem ?? '',
-        'ativo': widget.product?.ativo ?? true,
+        'ativo': active,
       };
       if (editing) {
         await widget.repository.atualizarProduto(widget.product!.id, data);
@@ -530,6 +539,43 @@ class _ProductFormState extends State<ProductForm> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Não foi possível salvar o produto. $error')),
+      );
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> deleteProduct() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir produto?'),
+        content: const Text(
+          'Esta ação não pode ser desfeita. Produtos usados em pedidos antigos '
+          'não podem ser excluídos; nesse caso, inative o produto.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await widget.repository.excluirProduto(widget.product!.id);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível excluir o produto. $error')),
       );
     } finally {
       if (mounted) setState(() => saving = false);
@@ -608,7 +654,17 @@ class _ProductFormState extends State<ProductForm> {
                 controller: description,
                 maxLines: 3,
                 decoration: const InputDecoration(labelText: 'Descrição'),
-                validator: requiredText,
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                value: active,
+                onChanged:
+                    saving ? null : (value) => setState(() => active = value),
+                title: const Text('Produto disponível para venda'),
+                subtitle: Text(active
+                    ? 'Ativo no catálogo dos clientes.'
+                    : 'Inativo temporariamente; não aparece para os clientes.'),
               ),
               const SizedBox(height: 22),
               FilledButton.icon(
@@ -622,6 +678,17 @@ class _ProductFormState extends State<ProductForm> {
                           : 'Cadastrar produto',
                 ),
               ),
+              if (editing) ...[
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.red.shade700,
+                  ),
+                  onPressed: saving ? null : deleteProduct,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Excluir produto'),
+                ),
+              ],
             ],
           ),
         ),
@@ -637,6 +704,7 @@ class PricesScreen extends StatefulWidget {
 
 class _PricesScreenState extends State<PricesScreen> {
   late Future<List<Produto>> future;
+  String search = '';
   @override
   void initState() {
     super.initState();
@@ -659,6 +727,14 @@ class _PricesScreenState extends State<PricesScreen> {
             if (!s.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
+            final query = search.trim().toLowerCase();
+            final products = s.data!
+                .where(
+                  (product) => '${product.codigo} ${product.nome}'
+                      .toLowerCase()
+                      .contains(query),
+                )
+                .toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -670,16 +746,26 @@ class _PricesScreenState extends State<PricesScreen> {
                   ),
                 ),
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 18),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
                   child: Text(
                     'Cadastre unidades e valores de venda.',
                     style: TextStyle(color: HortiColors.muted),
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                  child: TextField(
+                    onChanged: (value) => setState(() => search = value),
+                    decoration: const InputDecoration(
+                      hintText: 'Pesquisar por nome ou código',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                  ),
+                ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    children: s.data!
+                    children: products
                         .map(
                           (p) => Card(
                             child: ListTile(
@@ -698,14 +784,10 @@ class _PricesScreenState extends State<PricesScreen> {
                                     fontWeight: FontWeight.w800),
                               ),
                               subtitle: Text(
-                                p.precos.isEmpty
-                                    ? 'Nenhum preço cadastrado'
-                                    : p.precos
-                                        .map(
-                                          (price) =>
-                                              '${unitLabel(price.unidade)}: ${money(price.precoVenda)}',
-                                        )
-                                        .join('  •  '),
+                                '${p.ativo ? '' : 'INATIVO • '}${p.precos.isEmpty ? 'Nenhum preço cadastrado' : p.precos.map(
+                                      (price) =>
+                                          '${unitLabel(price.unidade)}: ${money(price.precoVenda)}',
+                                    ).join('  •  ')}',
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -753,9 +835,11 @@ class PriceEditor extends StatefulWidget {
 class _PriceEditorState extends State<PriceEditor> {
   late List<PriceRow> rows;
   bool saving = false;
+  late bool active;
   @override
   void initState() {
     super.initState();
+    active = widget.product.ativo;
     rows = widget.product.precos.map(PriceRow.from).toList();
     if (rows.isEmpty) rows.add(PriceRow());
   }
@@ -776,6 +860,29 @@ class _PriceEditorState extends State<PriceEditor> {
         )
         .toList();
     if (prices.any((p) => p.precoVenda <= 0)) {
+      final noPriceEntered = rows.every((row) => row.sell.text.trim().isEmpty);
+      if (noPriceEntered && active != widget.product.ativo) {
+        if (saving) return;
+        setState(() => saving = true);
+        try {
+          await widget.repository.atualizarProduto(widget.product.id, {
+            'nome': widget.product.nome,
+            'descricao': widget.product.descricao,
+            'imagem': widget.product.imagem,
+            'ativo': active,
+          });
+          if (mounted) Navigator.pop(context, true);
+        } catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+                content: Text('Não foi possível atualizar o produto. $error')),
+          );
+        } finally {
+          if (mounted) setState(() => saving = false);
+        }
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Informe um preço de venda válido.')),
       );
@@ -784,6 +891,12 @@ class _PriceEditorState extends State<PriceEditor> {
     if (saving) return;
     setState(() => saving = true);
     try {
+      await widget.repository.atualizarProduto(widget.product.id, {
+        'nome': widget.product.nome,
+        'descricao': widget.product.descricao,
+        'imagem': widget.product.imagem,
+        'ativo': active,
+      });
       await widget.repository.salvarPrecosProduto(widget.product.id, prices);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -825,6 +938,18 @@ class _PriceEditorState extends State<PriceEditor> {
               ],
             ),
             const SizedBox(height: 18),
+            Card(
+              child: SwitchListTile.adaptive(
+                value: active,
+                onChanged:
+                    saving ? null : (value) => setState(() => active = value),
+                title: const Text('Disponível para venda'),
+                subtitle: Text(active
+                    ? 'Produto disponível no catálogo.'
+                    : 'Sem estoque: produto oculto dos clientes até reativar.'),
+              ),
+            ),
+            const SizedBox(height: 12),
             ...rows.indexed.map((e) => priceCard(e.$1, e.$2)),
             OutlinedButton.icon(
               onPressed: () => setState(() => rows.add(PriceRow())),
@@ -1120,7 +1245,7 @@ class _CustomerOrderScreenState extends State<CustomerOrderScreen> {
       );
 }
 
-class AdminProfile extends StatelessWidget {
+class AdminProfile extends StatefulWidget {
   const AdminProfile({
     super.key,
     required this.controller,
@@ -1128,6 +1253,11 @@ class AdminProfile extends StatelessWidget {
   });
   final AppController controller;
   final VoidCallback onLogout;
+  @override
+  State<AdminProfile> createState() => _AdminProfileState();
+}
+
+class _AdminProfileState extends State<AdminProfile> {
   @override
   Widget build(BuildContext context) => SafeArea(
         child: Padding(
@@ -1147,8 +1277,42 @@ class AdminProfile extends StatelessWidget {
                     child:
                         Icon(Icons.admin_panel_settings, color: Colors.white),
                   ),
-                  title: Text(controller.usuario?.nome ?? ''),
-                  subtitle: Text(controller.usuario?.email ?? ''),
+                  title: Text(widget.controller.usuario?.nome ?? ''),
+                  subtitle: Text(widget.controller.usuario?.email ?? ''),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    final updated = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EditAdminProfileScreen(
+                          controller: widget.controller,
+                        ),
+                      ),
+                    );
+                    if (updated == true && mounted) setState(() {});
+                  },
+                ),
+              ),
+              Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: HortiColors.lightGreen,
+                    child:
+                        Icon(Icons.groups_outlined, color: HortiColors.green),
+                  ),
+                  title: const Text('Clientes',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle:
+                      const Text('Gerencie cadastros e bloqueios de vendas'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AdminCustomerManagementScreen(
+                        repository: widget.controller.repository,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Card(
@@ -1165,8 +1329,8 @@ class AdminProfile extends StatelessWidget {
                   onTap: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) =>
-                          AdminNotifications(repository: controller.repository),
+                      builder: (_) => AdminNotifications(
+                          repository: widget.controller.repository),
                     ),
                   ),
                 ),
@@ -1174,14 +1338,405 @@ class AdminProfile extends StatelessWidget {
               const Spacer(),
               OutlinedButton.icon(
                 onPressed: () async {
-                  await controller.logout();
-                  onLogout();
+                  await widget.controller.logout();
+                  widget.onLogout();
                 },
                 icon: const Icon(Icons.logout),
                 label: const Text('Sair'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                 ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+class EditAdminProfileScreen extends StatefulWidget {
+  const EditAdminProfileScreen({super.key, required this.controller});
+  final AppController controller;
+
+  @override
+  State<EditAdminProfileScreen> createState() => _EditAdminProfileScreenState();
+}
+
+class _EditAdminProfileScreenState extends State<EditAdminProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _passwordConfirmation = TextEditingController();
+  late Future<Usuario> _profileFuture;
+  bool _loaded = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = widget.controller.obterPerfilAdministrador();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    _passwordConfirmation.dispose();
+    super.dispose();
+  }
+
+  void _load(Usuario user) {
+    if (_loaded) return;
+    _name.text = user.nome;
+    _email.text = user.email;
+    _loaded = true;
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.controller.atualizarPerfilAdministrador({
+        'nome': _name.text.trim(),
+        'email': _email.text.trim(),
+        'senha': _password.text.isEmpty ? null : _password.text,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Editar cadastro')),
+        body: FutureBuilder<Usuario>(
+          future: _profileFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Center(
+                  child: Text('Não foi possível carregar seus dados.'));
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            _load(snapshot.data!);
+            return Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const Text('Dados de acesso',
+                      style:
+                          TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'Nome'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Informe seu nome.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    textCapitalization: TextCapitalization.none,
+                    decoration: const InputDecoration(labelText: 'E-mail'),
+                    validator: (value) => value == null || !value.contains('@')
+                        ? 'Informe um e-mail válido.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _password,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Nova senha'),
+                    validator: (value) =>
+                        value != null && value.isNotEmpty && value.length < 6
+                            ? 'A senha deve ter pelo menos 6 caracteres.'
+                            : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _passwordConfirmation,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Confirmar nova senha'),
+                    validator: (value) =>
+                        _password.text.isNotEmpty && value != _password.text
+                            ? 'As senhas não conferem.'
+                            : null,
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(_saving ? 'Salvando...' : 'Salvar alterações'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+}
+
+class AdminCustomerManagementScreen extends StatefulWidget {
+  const AdminCustomerManagementScreen({
+    super.key,
+    required this.repository,
+  });
+  final HortiRepository repository;
+
+  @override
+  State<AdminCustomerManagementScreen> createState() =>
+      _AdminCustomerManagementScreenState();
+}
+
+class _AdminCustomerManagementScreenState
+    extends State<AdminCustomerManagementScreen> {
+  late Future<List<Cliente>> _customers;
+  final _updating = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _customers = widget.repository.listarClientes();
+  }
+
+  Future<void> _toggleSales(Cliente customer, bool blocked) async {
+    setState(() => _updating.add(customer.id));
+    try {
+      await widget.repository.bloquearVendasCliente(customer.id, blocked);
+      _customers = widget.repository.listarClientes();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _updating.remove(customer.id));
+    }
+  }
+
+  Future<void> _editCustomer(Cliente customer) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditCustomerDataScreen(
+          repository: widget.repository,
+          customer: customer,
+        ),
+      ),
+    );
+    if (updated == true && mounted) {
+      setState(() => _customers = widget.repository.listarClientes());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Gerenciar clientes')),
+        body: FutureBuilder<List<Cliente>>(
+          future: _customers,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Não foi possível carregar os clientes.'),
+                      const SizedBox(height: 12),
+                      FilledButton.tonal(
+                        onPressed: () => setState(() =>
+                            _customers = widget.repository.listarClientes()),
+                        child: const Text('Tentar novamente'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: snapshot.data!.length,
+              itemBuilder: (context, index) {
+                final customer = snapshot.data![index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        onTap: () => _editCustomer(customer),
+                        leading: const CircleAvatar(
+                          backgroundColor: HortiColors.lightGreen,
+                          child: Icon(Icons.storefront_outlined,
+                              color: HortiColors.green),
+                        ),
+                        title: Text(customer.nome,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                            '${customer.email}\n${customer.telefone.isEmpty ? customer.cidade : '${customer.telefone} • ${customer.cidade}'}'),
+                        isThreeLine: true,
+                        trailing: const Icon(Icons.edit_outlined),
+                      ),
+                      SwitchListTile(
+                        value: customer.vendasBloqueadas,
+                        onChanged: _updating.contains(customer.id)
+                            ? null
+                            : (value) => _toggleSales(customer, value),
+                        title: const Text('Bloquear vendas'),
+                        subtitle: Text(customer.vendasBloqueadas
+                            ? 'Este cliente não pode fazer pedidos.'
+                            : 'Vendas liberadas para este cliente.'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+}
+
+class EditCustomerDataScreen extends StatefulWidget {
+  const EditCustomerDataScreen({
+    super.key,
+    required this.repository,
+    required this.customer,
+  });
+  final HortiRepository repository;
+  final Cliente customer;
+
+  @override
+  State<EditCustomerDataScreen> createState() => _EditCustomerDataScreenState();
+}
+
+class _EditCustomerDataScreenState extends State<EditCustomerDataScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _email;
+  late final TextEditingController _cnpj;
+  late final TextEditingController _phone;
+  late final TextEditingController _city;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.customer.nome);
+    _email = TextEditingController(text: widget.customer.email);
+    _cnpj = TextEditingController(text: widget.customer.cnpj);
+    _phone = TextEditingController(text: widget.customer.telefone);
+    _city = TextEditingController(text: widget.customer.cidade);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _cnpj.dispose();
+    _phone.dispose();
+    _city.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.repository.atualizarCliente(widget.customer.id, {
+        'nome': _name.text.trim(),
+        'email': _email.text.trim(),
+        'cnpj': _cnpj.text.trim(),
+        'telefone': _phone.text.trim(),
+        'cidade': _city.text.trim(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Editar cliente')),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Razão social'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Informe a razão social.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                textCapitalization: TextCapitalization.none,
+                decoration: const InputDecoration(labelText: 'E-mail'),
+                validator: (value) => value == null || !value.contains('@')
+                    ? 'Informe um e-mail válido.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _cnpj,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'CNPJ'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Informe o CNPJ.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Telefone'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Informe o telefone.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _city,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Cidade'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Informe a cidade.'
+                    : null,
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Salvando...' : 'Salvar alterações'),
               ),
             ],
           ),

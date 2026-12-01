@@ -57,18 +57,23 @@ class _ClientCartState extends State<ClientCart> {
               TextField(
                   controller: street,
                   decoration: const InputDecoration(labelText: 'Rua')),
+              const SizedBox(height: 12),
               TextField(
                   controller: number,
                   decoration: const InputDecoration(labelText: 'Número')),
+              const SizedBox(height: 12),
               TextField(
                   controller: complement,
                   decoration: const InputDecoration(labelText: 'Complemento')),
+              const SizedBox(height: 12),
               TextField(
                   controller: district,
                   decoration: const InputDecoration(labelText: 'Bairro')),
+              const SizedBox(height: 12),
               TextField(
                   controller: city,
                   decoration: const InputDecoration(labelText: 'Cidade')),
+              const SizedBox(height: 12),
               TextField(
                   controller: zip,
                   decoration: const InputDecoration(labelText: 'CEP')),

@@ -17,12 +17,19 @@ abstract interface class HortiRepository {
   Future<Usuario> login(String email, String senha);
   Future<Usuario> loginGoogle();
   Future<void> cadastrarCliente(Map<String, dynamic> dados);
+  Future<PerfilCliente> obterPerfilCliente();
+  Future<PerfilCliente> atualizarPerfilCliente(Map<String, dynamic> dados);
+  Future<Usuario> obterPerfilAdministrador();
+  Future<Usuario> atualizarPerfilAdministrador(Map<String, dynamic> dados);
   Future<List<Produto>> listarProdutos();
   Future<List<Cliente>> listarClientes();
   Future<List<ClientePendente>> listarPendentes();
   Future<void> aprovarCliente(int usuarioId);
+  Future<void> atualizarCliente(int clienteId, Map<String, dynamic> dados);
+  Future<void> bloquearVendasCliente(int clienteId, bool bloqueado);
   Future<void> salvarProduto(Map<String, dynamic> dados);
   Future<void> atualizarProduto(int produtoId, Map<String, dynamic> dados);
+  Future<void> excluirProduto(int produtoId);
   Future<void> salvarPrecosProduto(int produtoId, List<PrecoProduto> precos);
   Future<List<PrecoProduto>> listarHistoricoPrecos(int produtoId);
   Future<EnderecoEntrega> obterEnderecoEntrega();
@@ -77,7 +84,9 @@ class ApiRepository implements HortiRepository {
         ? null
         : jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = body is Map ? body['mensagem'] ?? body['message'] : null;
+      final message = body is Map
+          ? body['mensagem'] ?? body['message'] ?? body['detail']
+          : null;
       throw Exception(message ?? 'Não foi possível concluir a operação.');
     }
     return body;
@@ -124,6 +133,54 @@ class ApiRepository implements HortiRepository {
         body: dados,
       ),
     );
+  }
+
+  @override
+  Future<PerfilCliente> obterPerfilCliente() async {
+    final json =
+        _decode(await _request('GET', '/perfil')) as Map<String, dynamic>;
+    return PerfilCliente.fromJson(json);
+  }
+
+  @override
+  Future<PerfilCliente> atualizarPerfilCliente(
+    Map<String, dynamic> dados,
+  ) async {
+    final json = _decode(await _request(
+      'PUT',
+      '/perfil',
+      body: dados,
+    )) as Map<String, dynamic>;
+    final token = json['token'] as String?;
+    if (token != null) {
+      await (await SharedPreferences.getInstance()).setString('token', token);
+    }
+    return PerfilCliente.fromJson(json);
+  }
+
+  @override
+  Future<Usuario> obterPerfilAdministrador() async {
+    final json = _decode(await _request(
+      'GET',
+      '/perfil/administrador',
+    )) as Map<String, dynamic>;
+    return Usuario.fromJson(json);
+  }
+
+  @override
+  Future<Usuario> atualizarPerfilAdministrador(
+    Map<String, dynamic> dados,
+  ) async {
+    final json = _decode(await _request(
+      'PUT',
+      '/perfil/administrador',
+      body: dados,
+    )) as Map<String, dynamic>;
+    final token = json['token'] as String?;
+    if (token != null) {
+      await (await SharedPreferences.getInstance()).setString('token', token);
+    }
+    return Usuario.fromJson(json['usuario'] as Map<String, dynamic>);
   }
 
   @override
@@ -174,6 +231,25 @@ class ApiRepository implements HortiRepository {
       );
 
   @override
+  Future<void> atualizarCliente(
+    int clienteId,
+    Map<String, dynamic> dados,
+  ) async =>
+      _decode(await _request(
+        'PUT',
+        '/admin/usuarios/clientes/$clienteId',
+        body: dados,
+      ));
+
+  @override
+  Future<void> bloquearVendasCliente(int clienteId, bool bloqueado) async =>
+      _decode(await _request(
+        'PATCH',
+        '/admin/usuarios/clientes/$clienteId/bloqueio-vendas',
+        body: {'bloqueado': bloqueado},
+      ));
+
+  @override
   Future<void> salvarProduto(Map<String, dynamic> dados) async => _decode(
         await _request(
           'POST',
@@ -194,6 +270,10 @@ class ApiRepository implements HortiRepository {
           body: dados,
         ),
       );
+
+  @override
+  Future<void> excluirProduto(int produtoId) async =>
+      _decode(await _request('DELETE', '/produtos/$produtoId'));
 
   @override
   Future<void> salvarPrecosProduto(
@@ -337,12 +417,31 @@ class DemoRepository implements HortiRepository {
   final List<NotificacaoPedido> _notifications = [];
   final List<NotificacaoPedido> _adminNotifications = [];
   final Map<int, List<PrecoProduto>> _priceHistory = {};
-  final EnderecoEntrega _address = const EnderecoEntrega(
+  EnderecoEntrega _address = const EnderecoEntrega(
     rua: 'Rua das Flores',
     numero: '123',
     bairro: 'Centro',
     cidade: 'Brusque',
     cep: '88350-500',
+  );
+  PerfilCliente _profile = const PerfilCliente(
+    id: 2,
+    nome: 'Mercado Brusque',
+    email: 'cliente@horti.com',
+    cnpj: '34.953.930/0001-81',
+    telefone: '(47) 99999-0000',
+    rua: 'Rua das Flores',
+    numero: '123',
+    bairro: 'Centro',
+    cidade: 'Brusque',
+    cep: '88350-500',
+  );
+  Usuario _adminProfile = const Usuario(
+    id: 1,
+    nome: 'Administrador Horti',
+    email: 'admin@horti.com',
+    perfil: PerfilUsuario.administrador,
+    ativo: true,
   );
   final List<Produto> _products = [
     const Produto(
@@ -438,6 +537,7 @@ class DemoRepository implements HortiRepository {
       email: 'compras@mercadobrusque.com',
       cnpj: '34.953.930/0001-81',
       cidade: 'Brusque',
+      telefone: '(47) 99999-0000',
     ),
     const Cliente(
       id: 3,
@@ -445,6 +545,7 @@ class DemoRepository implements HortiRepository {
       email: 'pedidos@bompreco.com',
       cnpj: '45.234.567/0001-20',
       cidade: 'Itajaí',
+      telefone: '(47) 98888-0000',
     ),
     const Cliente(
       id: 4,
@@ -452,6 +553,7 @@ class DemoRepository implements HortiRepository {
       email: 'compras@sabordaterra.com',
       cnpj: '98.765.432/0001-10',
       cidade: 'Blumenau',
+      telefone: '(47) 97777-0000',
     ),
     const Cliente(
       id: 5,
@@ -459,6 +561,7 @@ class DemoRepository implements HortiRepository {
       email: 'contato@valeverde.com',
       cnpj: '22.456.789/0001-44',
       cidade: 'Joinville',
+      telefone: '(47) 96666-0000',
     ),
   ];
 
@@ -484,10 +587,33 @@ class DemoRepository implements HortiRepository {
     if (senha.length < 6) {
       throw Exception('A senha deve possuir pelo menos 6 caracteres.');
     }
-    final admin = email.toLowerCase() == 'admin@horti.com';
+    final admin = email.toLowerCase() == _adminProfile.email.toLowerCase();
+    if (admin) {
+      _adminProfile = Usuario(
+        id: _adminProfile.id,
+        nome: _adminProfile.nome,
+        email: email,
+        perfil: PerfilUsuario.administrador,
+        ativo: true,
+      );
+    }
+    if (!admin) {
+      _profile = PerfilCliente(
+        id: _profile.id,
+        nome: _profile.nome,
+        email: email,
+        cnpj: _profile.cnpj,
+        telefone: _profile.telefone,
+        rua: _profile.rua,
+        numero: _profile.numero,
+        bairro: _profile.bairro,
+        cidade: _profile.cidade,
+        cep: _profile.cep,
+      );
+    }
     return Usuario(
       id: admin ? 1 : 2,
-      nome: admin ? 'Administrador Horti' : 'Mercado Brusque',
+      nome: admin ? _adminProfile.nome : 'Mercado Brusque',
       email: email,
       perfil: admin ? PerfilUsuario.administrador : PerfilUsuario.cliente,
       ativo: true,
@@ -496,6 +622,18 @@ class DemoRepository implements HortiRepository {
 
   @override
   Future<Usuario> loginGoogle() async {
+    _profile = PerfilCliente(
+      id: _profile.id,
+      nome: _profile.nome,
+      email: 'cliente@gmail.com',
+      cnpj: _profile.cnpj,
+      telefone: _profile.telefone,
+      rua: _profile.rua,
+      numero: _profile.numero,
+      bairro: _profile.bairro,
+      cidade: _profile.cidade,
+      cep: _profile.cep,
+    );
     return const Usuario(
       id: 2,
       nome: 'Mercado Brusque',
@@ -507,6 +645,52 @@ class DemoRepository implements HortiRepository {
 
   @override
   Future<void> cadastrarCliente(Map<String, dynamic> dados) async {}
+
+  @override
+  Future<PerfilCliente> obterPerfilCliente() async => _profile;
+
+  @override
+  Future<PerfilCliente> atualizarPerfilCliente(
+    Map<String, dynamic> dados,
+  ) async {
+    _profile = PerfilCliente(
+      id: _profile.id,
+      nome: _profile.nome,
+      email: dados['email'] as String,
+      cnpj: _profile.cnpj,
+      telefone: dados['telefone'] as String,
+      rua: dados['rua'] as String,
+      numero: dados['numero'] as String,
+      bairro: dados['bairro'] as String,
+      cidade: dados['cidade'] as String,
+      cep: dados['cep'] as String,
+    );
+    _address = EnderecoEntrega(
+      rua: _profile.rua,
+      numero: _profile.numero,
+      bairro: _profile.bairro,
+      cidade: _profile.cidade,
+      cep: _profile.cep,
+    );
+    return _profile;
+  }
+
+  @override
+  Future<Usuario> obterPerfilAdministrador() async => _adminProfile;
+
+  @override
+  Future<Usuario> atualizarPerfilAdministrador(
+    Map<String, dynamic> dados,
+  ) async {
+    _adminProfile = Usuario(
+      id: _adminProfile.id,
+      nome: dados['nome'] as String,
+      email: dados['email'] as String,
+      perfil: PerfilUsuario.administrador,
+      ativo: _adminProfile.ativo,
+    );
+    return _adminProfile;
+  }
 
   @override
   Future<List<Produto>> listarProdutos() async {
@@ -536,6 +720,41 @@ class DemoRepository implements HortiRepository {
         cnpj: approved.cnpj,
         cidade: approved.cidade,
       ),
+    );
+  }
+
+  @override
+  Future<void> atualizarCliente(
+    int clienteId,
+    Map<String, dynamic> dados,
+  ) async {
+    final index = _clients.indexWhere((client) => client.id == clienteId);
+    if (index < 0) throw StateError('Cliente não encontrado.');
+    final client = _clients[index];
+    _clients[index] = Cliente(
+      id: client.id,
+      nome: dados['nome'] as String,
+      email: dados['email'] as String,
+      cnpj: dados['cnpj'] as String,
+      cidade: dados['cidade'] as String,
+      telefone: dados['telefone'] as String,
+      vendasBloqueadas: client.vendasBloqueadas,
+    );
+  }
+
+  @override
+  Future<void> bloquearVendasCliente(int clienteId, bool bloqueado) async {
+    final index = _clients.indexWhere((client) => client.id == clienteId);
+    if (index < 0) throw StateError('Cliente não encontrado.');
+    final client = _clients[index];
+    _clients[index] = Cliente(
+      id: client.id,
+      nome: client.nome,
+      email: client.email,
+      cnpj: client.cnpj,
+      cidade: client.cidade,
+      telefone: client.telefone,
+      vendasBloqueadas: bloqueado,
     );
   }
 
@@ -582,6 +801,12 @@ class DemoRepository implements HortiRepository {
       ativo: dados['ativo'] as bool? ?? produto.ativo,
       precos: produto.precos,
     );
+  }
+
+  @override
+  Future<void> excluirProduto(int produtoId) async {
+    _products.removeWhere((produto) => produto.id == produtoId);
+    _priceHistory.remove(produtoId);
   }
 
   @override
@@ -646,8 +871,15 @@ class DemoRepository implements HortiRepository {
   @override
   Future<void> criarPedidoParaCliente(int clienteId, List<ItemCarrinho> itens,
       {EnderecoEntrega? endereco}) async {
-    if ((await verificarBloqueioVenda()).bloqueado) {
-      throw StateError('Venda bloqueada por pagamento em atraso.');
+    final clientBlocked = _clients.any(
+      (client) => client.id == clienteId && client.vendasBloqueadas,
+    );
+    final overdue = _orders.any((order) =>
+        order.clienteId == clienteId && order.status == 'PAGAMENTO_EM_ATRASO');
+    if (clientBlocked || overdue) {
+      throw StateError(clientBlocked
+          ? 'Vendas bloqueadas pelo administrador.'
+          : 'Venda bloqueada por pagamento em atraso.');
     }
     final nextId =
         _orders.fold<int>(0, (max, p) => p.id > max ? p.id : max) + 1;
@@ -713,13 +945,20 @@ class DemoRepository implements HortiRepository {
 
   @override
   Future<BloqueioVenda> verificarBloqueioVenda() async {
-    final blocked = _orders.any((order) =>
-        order.clienteId == 2 && order.status == 'PAGAMENTO_EM_ATRASO');
+    final clientBlocked = _clients.any(
+      (client) => client.id == _profile.id && client.vendasBloqueadas,
+    );
+    final overdue = _orders.any((order) =>
+        order.clienteId == _profile.id &&
+        order.status == 'PAGAMENTO_EM_ATRASO');
+    final blocked = clientBlocked || overdue;
     return BloqueioVenda(
       bloqueado: blocked,
-      mensagem: blocked
-          ? 'Existem pagamentos em atraso. Novas compras estão bloqueadas até a regularização.'
-          : '',
+      mensagem: clientBlocked
+          ? 'As vendas para este cliente foram bloqueadas pelo administrador.'
+          : overdue
+              ? 'Existem pagamentos em atraso. Novas compras estão bloqueadas até a regularização.'
+              : '',
     );
   }
 
@@ -760,6 +999,36 @@ class AppController {
       usuario = await repository.login(email, senha);
   Future<Usuario> loginGoogle() async =>
       usuario = await repository.loginGoogle();
+
+  Future<PerfilCliente> obterPerfilCliente() => repository.obterPerfilCliente();
+
+  Future<PerfilCliente> atualizarPerfilCliente(
+    Map<String, dynamic> dados,
+  ) async {
+    final updated = await repository.atualizarPerfilCliente(dados);
+    final current = usuario;
+    if (current != null) {
+      usuario = Usuario(
+        id: current.id,
+        nome: current.nome,
+        email: updated.email,
+        perfil: current.perfil,
+        ativo: current.ativo,
+      );
+    }
+    return updated;
+  }
+
+  Future<Usuario> obterPerfilAdministrador() =>
+      repository.obterPerfilAdministrador();
+
+  Future<Usuario> atualizarPerfilAdministrador(
+    Map<String, dynamic> dados,
+  ) async {
+    final updated = await repository.atualizarPerfilAdministrador(dados);
+    usuario = updated;
+    return updated;
+  }
 
   Future<BloqueioVenda> carregarBloqueioVenda() async =>
       bloqueioVenda = await repository.verificarBloqueioVenda();
