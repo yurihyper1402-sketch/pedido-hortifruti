@@ -1,7 +1,7 @@
 # Manual do usuário — Pedido de Hortifrúti
 
 **Versão:** 1.0
-**Atualizado em:** 30/11/2026
+**Atualizado em:** 01/12/2026
 
 ## Sumário
 
@@ -162,7 +162,22 @@ O bloqueio se aplica ao cliente selecionado e não exclui os pedidos já registr
 
 Esta seção é destinada a quem prepara o aplicativo para avaliação ou instalação. Para configurar Flutter, Android Studio, API e PostgreSQL, consulte [SETUP.md](SETUP.md). A visão de componentes e endpoints está em [docs/arquitetura.md](docs/arquitetura.md).
 
-### 6.1 Executar em demonstração
+### 6.1 Instalar no celular Android
+
+Baixe a versão Android arm64 do aplicativo:
+
+[**Baixar APK do Pedido de Hortifrúti**](docs/downloads/Pedido-de-Hortifruti-Android-arm64.apk)
+
+Para instalar no celular:
+
+1. Abra o link acima no celular e baixe o arquivo APK. Se estiver lendo este manual no computador, transfira o APK para o celular por USB ou outro meio de sua preferência.
+2. Abra o arquivo baixado pela notificação de download ou pelo aplicativo **Arquivos** (pasta **Downloads**).
+3. Se o Android solicitar, permita que o navegador ou o aplicativo Arquivos instale aplicativos dessa fonte. Essa autorização pode ser revogada depois nas configurações do Android.
+4. Toque em **Instalar** e, ao concluir, toque em **Abrir**.
+
+O APK foi compilado para Android arm64 e instalado com sucesso em um Motorola Edge 20 com Android 13. Esta versão é uma build de demonstração: usa dados locais, não conecta à API e não envia pedidos para o servidor. Para as contas de demonstração, consulte [2.1 Entrar](#21-entrar).
+
+### 6.2 Executar em demonstração
 
 No terminal, dentro de `app_flutter`, execute:
 
@@ -173,7 +188,7 @@ flutter run --dart-define=DEMO_MODE=true
 
 O modo demonstração usa dados locais de exemplo e não grava pedidos no servidor.
 
-### 6.2 Conectar à API
+### 6.3 Conectar à API
 
 Inicie PostgreSQL e a API conforme [SETUP.md](SETUP.md). No emulador Android, execute:
 
